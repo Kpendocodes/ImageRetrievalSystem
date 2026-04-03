@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Image Retrieval System</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar__inner">
+      <div class="brand">
+        <div class="brand__logo">IR</div>
+        <div class="brand__text">
+          <div class="brand__title">Image Retrieval System</div>
+          <div class="brand__subtitle">Filename contains query • searches <code>/data</code></div>
+        </div>
+      </div>
+      <a class="topbar__link" href="/api/health" target="_blank" rel="noreferrer">health</a>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="panel">
+      <div class="panel__title">Search</div>
+
+      <div class="form">
+        <label class="field field--grow">
+          <span class="field__label">Query</span>
+          <input id="search" class="field__input" type="text" placeholder="e.g. cat, beach, IMG_01" />
+        </label>
+
+        <label class="field">
+          <span class="field__label">Max results</span>
+          <input id="maxResults" class="field__input" type="number" min="1" max="200" value="50" />
+        </label>
+
+        <button id="btnSearch" class="btn btn--primary" type="button">Search</button>
+        <button id="btnClear" class="btn" type="button">Clear</button>
+      </div>
+
+      <div id="status" class="status"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel__title">Results</div>
+      <div id="results" class="grid"></div>
+      <div id="empty" class="empty" hidden>
+        No results yet. Add images to <code>data/</code> and search by filename.
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer__inner">
+      Tip: filenames are matched <strong>case-insensitively</strong>. Supported: jpg, png, webp, gif, bmp.
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
