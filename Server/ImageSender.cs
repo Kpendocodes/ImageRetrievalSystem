@@ -23,8 +23,12 @@ public sealed class ImageSender
         ArgumentException.ThrowIfNullOrWhiteSpace(contentType);
         ArgumentNullException.ThrowIfNull(connection);
 
-        connection.StateMachine.EnsureState(ClientState.Authenticated, ClientState.SendingImage);
-        connection.StateMachine.TransitionTo(ClientState.SendingImage);
+        connection.StateMachine.EnsureState(ClientState.Ready);
+        var startResult = connection.StateMachine.HandleCommand(ServerCommand.StartImageTransfer);
+        if (!startResult.Success)
+        {
+            throw new InvalidOperationException(startResult.Message);
+        }
 
         try
         {
@@ -34,7 +38,8 @@ public sealed class ImageSender
                 new PacketEnvelope(
                     PacketType.ImageStart,
                     connection.Token,
-                    _packetHandler.SerializePayload(new ImageStartPacket(imageName, imageLength, contentType, _chunkSize))),
+                    _packetHandler.SerializePayload(new ImageStartPacket(imageName, imageLength, contentType, _chunkSize)),
+                    sequenceNumber: 0),
                 cancellationToken);
 
             var buffer = new byte[_chunkSize];
@@ -49,13 +54,18 @@ public sealed class ImageSender
                 }
 
                 var data = Convert.ToBase64String(buffer, 0, bytesRead);
+                var isLastChunk = imageStream.CanSeek && imageStream.Position >= imageStream.Length;
                 await _packetHandler.SendAsync(
                     connection.Stream,
                     new PacketEnvelope(
                         PacketType.ImageChunk,
                         connection.Token,
-                        _packetHandler.SerializePayload(new ImageChunkPacket(imageName, chunkIndex++, data))),
+                        _packetHandler.SerializePayload(new ImageChunkPacket(imageName, chunkIndex, data)),
+                        flags: isLastChunk ? PacketFlags.LastChunk : PacketFlags.None,
+                        sequenceNumber: (uint)chunkIndex),
                     cancellationToken);
+
+                chunkIndex++;
             }
 
             await _packetHandler.SendAsync(
@@ -63,12 +73,13 @@ public sealed class ImageSender
                 new PacketEnvelope(
                     PacketType.ImageComplete,
                     connection.Token,
-                    _packetHandler.SerializePayload(new { imageName })),
+                    _packetHandler.SerializePayload(new { imageName }),
+                    sequenceNumber: (uint)chunkIndex),
                 cancellationToken);
         }
         finally
         {
-            connection.StateMachine.TransitionTo(ClientState.Authenticated);
+            connection.StateMachine.HandleCommand(ServerCommand.CompleteImageTransfer);
         }
     }
 }

@@ -1,12 +1,14 @@
 using Microsoft.Extensions.FileProviders;
+using Web;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddSingleton<TcpProtocolClient>();
+
 var app = builder.Build();
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
-// Serve <repo-root>/data at /data/*
 var repoRoot = Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, ".."));
 var dataDir = Path.Combine(repoRoot, "data");
 Directory.CreateDirectory(dataDir);
@@ -17,36 +19,54 @@ app.UseStaticFiles(new StaticFileOptions
     RequestPath = "/data"
 });
 
-app.MapPost("/api/search", (SearchRequest req) =>
+app.MapGet("/api/health", () => Results.Ok(new { status = "ok", utc = DateTimeOffset.UtcNow }));
+
+app.MapGet("/api/client/status", (TcpProtocolClient client) =>
 {
-    if (string.IsNullOrWhiteSpace(req.Query))
-        return Results.BadRequest(new { message = "Query is required." });
+    return Results.Ok(client.GetStatus());
+});
 
-    var query = req.Query.Trim();
-    var max = req.MaxResults is <= 0 or > 200 ? 50 : req.MaxResults;
+app.MapPost("/api/client/connect", async (ConnectRequest request, TcpProtocolClient client, CancellationToken cancellationToken) =>
+{
+    var host = string.IsNullOrWhiteSpace(request.Host) ? "127.0.0.1" : request.Host.Trim();
+    var port = request.Port is <= 0 or > 65535 ? 5051 : request.Port;
+    var result = await client.ConnectAsync(host, port, cancellationToken);
+    return result.Success ? Results.Ok(result) : Results.BadRequest(result);
+});
 
-    var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-    {
-        ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"
-    };
+app.MapPost("/api/client/disconnect", async (TcpProtocolClient client, CancellationToken cancellationToken) =>
+{
+    var result = await client.DisconnectAsync(cancellationToken);
+    return Results.Ok(result);
+});
 
-    var results = Directory.EnumerateFiles(dataDir, "*", SearchOption.TopDirectoryOnly)
-        .Where(f => allowed.Contains(Path.GetExtension(f)))
-        .Select(f => Path.GetFileName(f))
-        .Where(name => name.Contains(query, StringComparison.OrdinalIgnoreCase))
-        .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
-        .Take(max)
-        .Select(name => new
-        {
-            id = name,
-            fileName = name,
-            url = "/data/" + Uri.EscapeDataString(name)
-        })
-        .ToArray();
+app.MapPost("/api/client/login", async (LoginRequest request, TcpProtocolClient client, CancellationToken cancellationToken) =>
+{
+    var result = await client.LoginAsync(request.Username, request.Password, cancellationToken);
+    return result.Success ? Results.Ok(result) : Results.BadRequest(result);
+});
 
-    return Results.Ok(new { query, results });
+app.MapPost("/api/client/state", async (SetStateApiRequest request, TcpProtocolClient client, CancellationToken cancellationToken) =>
+{
+    var result = await client.SetStateAsync(request.TargetState, cancellationToken);
+    return result.Success ? Results.Ok(result) : Results.BadRequest(result);
+});
+
+app.MapPost("/api/client/request-image", async (
+    RequestImageApiRequest request,
+    TcpProtocolClient client,
+    CancellationToken cancellationToken) =>
+{
+    var result = await client.RequestImageAsync(request.ImageName ?? string.Empty, dataDir, cancellationToken);
+    return result.Success ? Results.Ok(result) : Results.BadRequest(result);
 });
 
 app.Run();
 
-public sealed record SearchRequest(string Query, int MaxResults = 50);
+public sealed record ConnectRequest(string Host = "127.0.0.1", int Port = 5051);
+
+public sealed record LoginRequest(string Username, string Password);
+
+public sealed record SetStateApiRequest(string TargetState);
+
+public sealed record RequestImageApiRequest(string? ImageName);

@@ -4,12 +4,24 @@ namespace ImageRetrievalSystem.Server;
 
 public enum ClientState
 {
-    Connected,
-    Authenticating,
+    Idle,
     Authenticated,
+    Ready,
     SendingImage,
     Closed
 }
+
+public enum ServerCommand
+{
+    SetAuthenticated,
+    SetReady,
+    StartImageTransfer,
+    CompleteImageTransfer,
+    ResetToIdle,
+    Close
+}
+
+public sealed record StateCommandResult(bool Success, ClientState CurrentState, string Message);
 
 public sealed class StateMachine
 {
@@ -17,25 +29,27 @@ public sealed class StateMachine
 
     public StateMachine()
     {
-        CurrentState = ClientState.Connected;
+        CurrentState = ClientState.Idle;
     }
 
     public ClientState CurrentState { get; private set; }
 
     public DateTimeOffset LastUpdatedUtc { get; private set; } = DateTimeOffset.UtcNow;
 
-    public bool TransitionTo(ClientState nextState)
+    public StateCommandResult HandleCommand(ServerCommand command)
     {
         lock (_sync)
         {
-            if (!IsValidTransition(CurrentState, nextState))
+            return command switch
             {
-                return false;
-            }
-
-            CurrentState = nextState;
-            LastUpdatedUtc = DateTimeOffset.UtcNow;
-            return true;
+                ServerCommand.SetAuthenticated => TransitionTo(ClientState.Authenticated, "State set to AUTHENTICATED."),
+                ServerCommand.SetReady => TransitionTo(ClientState.Ready, "State set to READY."),
+                ServerCommand.StartImageTransfer => TransitionTo(ClientState.SendingImage, "State set to SENDING_IMAGE."),
+                ServerCommand.CompleteImageTransfer => TransitionTo(ClientState.Ready, "Image transfer complete; state set to READY."),
+                ServerCommand.ResetToIdle => TransitionTo(ClientState.Idle, "State reset to IDLE."),
+                ServerCommand.Close => TransitionTo(ClientState.Closed, "Connection closed."),
+                _ => new StateCommandResult(false, CurrentState, $"Unsupported command: {command}")
+            };
         }
     }
 
@@ -56,6 +70,26 @@ public sealed class StateMachine
             $"Invalid client state. Current state: {CurrentState}. Allowed states: {string.Join(", ", allowedStates)}");
     }
 
+    private StateCommandResult TransitionTo(ClientState nextState, string successMessage)
+    {
+        if (CurrentState == nextState)
+        {
+            return new StateCommandResult(true, CurrentState, $"State already {CurrentState.ToString().ToUpperInvariant()}.");
+        }
+
+        if (!IsValidTransition(CurrentState, nextState))
+        {
+            return new StateCommandResult(
+                false,
+                CurrentState,
+                $"Invalid state transition from {CurrentState.ToString().ToUpperInvariant()} to {nextState.ToString().ToUpperInvariant()}.");
+        }
+
+        CurrentState = nextState;
+        LastUpdatedUtc = DateTimeOffset.UtcNow;
+        return new StateCommandResult(true, CurrentState, successMessage);
+    }
+
     private static bool IsValidTransition(ClientState currentState, ClientState nextState)
     {
         if (currentState == nextState)
@@ -65,10 +99,10 @@ public sealed class StateMachine
 
         return currentState switch
         {
-            ClientState.Connected => nextState is ClientState.Authenticating or ClientState.Closed,
-            ClientState.Authenticating => nextState is ClientState.Connected or ClientState.Authenticated or ClientState.Closed,
-            ClientState.Authenticated => nextState is ClientState.SendingImage or ClientState.Closed,
-            ClientState.SendingImage => nextState is ClientState.Authenticated or ClientState.Closed,
+            ClientState.Idle => nextState is ClientState.Authenticated or ClientState.Closed,
+            ClientState.Authenticated => nextState is ClientState.Ready or ClientState.Idle or ClientState.Closed,
+            ClientState.Ready => nextState is ClientState.SendingImage or ClientState.Authenticated or ClientState.Closed,
+            ClientState.SendingImage => nextState is ClientState.Ready or ClientState.Closed,
             ClientState.Closed => false,
             _ => false
         };

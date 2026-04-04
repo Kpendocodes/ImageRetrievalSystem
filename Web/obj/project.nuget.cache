@@ -1,8 +1,13 @@
 {
   "version": 2,
-  "dgSpecHash": "l0XFGf2qzhw=",
+  "dgSpecHash": "+2rGIV/22zc=",
   "success": true,
-  "projectFilePath": "C:\\Users\\vishw\\OneDrive\\Desktop\\ImageRetrievalSystem\\Web\\Web.csproj",
-  "expectedPackageFiles": [],
+  "projectFilePath": "C:\\Users\\ander\\Desktop\\Conestoga\\Level_4\\Project_4\\ImageRetrievalSystem\\ImageRetrievalSystem\\Web\\Web.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\ander\\.nuget\\packages\\microsoft.netcore.app.ref\\8.0.25\\microsoft.netcore.app.ref.8.0.25.nupkg.sha512",
+    "C:\\Users\\ander\\.nuget\\packages\\microsoft.windowsdesktop.app.ref\\8.0.25\\microsoft.windowsdesktop.app.ref.8.0.25.nupkg.sha512",
+    "C:\\Users\\ander\\.nuget\\packages\\microsoft.aspnetcore.app.ref\\8.0.25\\microsoft.aspnetcore.app.ref.8.0.25.nupkg.sha512",
+    "C:\\Users\\ander\\.nuget\\packages\\microsoft.netcore.app.host.win-x64\\8.0.25\\microsoft.netcore.app.host.win-x64.8.0.25.nupkg.sha512"
+  ],
   "logs": []
 }

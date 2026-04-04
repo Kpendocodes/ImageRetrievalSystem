@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Image Retrieval System</title>
+  <title>Image Retrieval Client</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -12,8 +12,8 @@
       <div class="brand">
         <div class="brand__logo">IR</div>
         <div class="brand__text">
-          <div class="brand__title">Image Retrieval System</div>
-          <div class="brand__subtitle">Filename contains query • searches <code>/data</code></div>
+          <div class="brand__title">Image Retrieval Client</div>
+          <div class="brand__subtitle">TCP client workflow: connect -> login -> set READY -> request image</div>
         </div>
       </div>
       <a class="topbar__link" href="/api/health" target="_blank" rel="noreferrer">health</a>
@@ -22,38 +22,93 @@
 
   <main class="wrap">
     <section class="panel">
-      <div class="panel__title">Search</div>
+      <div class="panel__title">Connection and Authentication</div>
 
       <div class="form">
-        <label class="field field--grow">
-          <span class="field__label">Query</span>
-          <input id="search" class="field__input" type="text" placeholder="e.g. cat, beach, IMG_01" />
+        <label class="field">
+          <span class="field__label">Server Host</span>
+          <input id="host" class="field__input" type="text" value="127.0.0.1" />
         </label>
 
         <label class="field">
-          <span class="field__label">Max results</span>
-          <input id="maxResults" class="field__input" type="number" min="1" max="200" value="50" />
+          <span class="field__label">Server Port</span>
+          <input id="port" class="field__input" type="number" min="1" max="65535" value="5051" />
         </label>
 
-        <button id="btnSearch" class="btn btn--primary" type="button">Search</button>
-        <button id="btnClear" class="btn" type="button">Clear</button>
+        <button id="btnConnect" class="btn btn--primary" type="button">Connect</button>
+        <button id="btnDisconnect" class="btn" type="button">Disconnect</button>
+      </div>
+
+      <div class="form">
+        <label class="field">
+          <span class="field__label">Username</span>
+          <input id="username" class="field__input" type="text" value="demo" />
+        </label>
+
+        <label class="field">
+          <span class="field__label">Password</span>
+          <input id="password" class="field__input" type="password" value="demo123" />
+        </label>
+
+        <button id="btnLogin" class="btn btn--primary" type="button">Login</button>
+      </div>
+
+      <div class="status-grid">
+        <div class="status-chip"><strong>Connected:</strong> <span id="connectedValue">No</span></div>
+        <div class="status-chip"><strong>Authenticated:</strong> <span id="authValue">No</span></div>
+        <div class="status-chip"><strong>Server State:</strong> <span id="stateValue">IDLE</span></div>
+        <div class="status-chip"><strong>User:</strong> <span id="userValue">-</span></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel__title">Commands</div>
+
+      <div class="form">
+        <label class="field">
+          <span class="field__label">Target State</span>
+          <select id="targetState" class="field__input">
+            <option value="AUTHENTICATED">AUTHENTICATED</option>
+            <option value="READY" selected>READY</option>
+            <option value="IDLE">IDLE</option>
+          </select>
+        </label>
+
+        <button id="btnSetState" class="btn btn--primary" type="button">Set State</button>
+      </div>
+
+      <div class="form">
+        <label class="field field--grow">
+          <span class="field__label">Image Name (exact or partial)</span>
+          <input id="imageName" class="field__input" type="text" placeholder="e.g. damage_01.jpg" />
+        </label>
+
+        <button id="btnRequestImage" class="btn btn--primary" type="button">Request Image</button>
       </div>
 
       <div id="status" class="status"></div>
     </section>
 
     <section class="panel">
-      <div class="panel__title">Results</div>
-      <div id="results" class="grid"></div>
-      <div id="empty" class="empty" hidden>
-        No results yet. Add images to <code>data/</code> and search by filename.
+      <div class="panel__title">Received Image</div>
+      <div id="empty" class="empty">
+        No image received yet.
       </div>
+      <div id="imageWrap" hidden>
+        <img id="imagePreview" class="preview" alt="Received from server" />
+        <div id="imageMeta" class="status"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel__title">Recent Activity</div>
+      <ul id="activity" class="activity"></ul>
     </section>
   </main>
 
   <footer class="footer">
     <div class="wrap footer__inner">
-      Tip: filenames are matched <strong>case-insensitively</strong>. Supported: jpg, png, webp, gif, bmp.
+      Default server demo credentials: <strong>demo/demo123</strong> and <strong>admin/admin123</strong>.
     </div>
   </footer>
 
