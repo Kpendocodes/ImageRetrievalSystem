@@ -173,3 +173,5 @@ public sealed record SearchRequest(
 );
 
 public sealed record SessionInfo(string Username, DateTime CreatedUtc);
+
+public partial class Program { }
