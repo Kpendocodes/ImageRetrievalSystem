@@ -4,6 +4,8 @@ VisualStudioVersion = 17.5.2.0
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Web", "Web\Web.csproj", "{AE2BDC88-D1CD-68A9-724B-0BB2BF755B0E}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ImageRetrievalSystem.Tests", "ImageRetrievalSystem.Tests\ImageRetrievalSystem.Tests.csproj", "{7F38C5EF-2159-4615-8083-52F9369A0539}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -14,6 +16,10 @@ Global
 		{AE2BDC88-D1CD-68A9-724B-0BB2BF755B0E}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{AE2BDC88-D1CD-68A9-724B-0BB2BF755B0E}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{AE2BDC88-D1CD-68A9-724B-0BB2BF755B0E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7F38C5EF-2159-4615-8083-52F9369A0539}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7F38C5EF-2159-4615-8083-52F9369A0539}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7F38C5EF-2159-4615-8083-52F9369A0539}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7F38C5EF-2159-4615-8083-52F9369A0539}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
