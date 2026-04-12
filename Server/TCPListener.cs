@@ -14,21 +14,25 @@ public sealed class TCPListener
     private readonly PacketHandler _packetHandler;
     private readonly Authenticator _authenticator;
     private readonly Logger _logger;
+    private readonly ImageSender _imageSender;
     private readonly ConcurrentDictionary<string, ClientConnection> _connections = new(StringComparer.Ordinal);
 
     public TCPListener(
         IPEndPoint endPoint,
         PacketHandler? packetHandler = null,
         Authenticator? authenticator = null,
-        Logger? logger = null)
+        Logger? logger = null,
+        ImageSender? imageSender = null)
     {
         _listener = new TcpListener(endPoint);
         _packetHandler = packetHandler ?? new PacketHandler();
         _authenticator = authenticator ?? new Authenticator();
         _logger = logger ?? new Logger();
+        _imageSender = imageSender ?? new ImageSender(_packetHandler);
     }
 
     public event Func<ClientConnection, SearchRequest, CancellationToken, Task<SearchResponse>>? SearchRequested;
+    public event Func<ClientConnection, ImageRequest, CancellationToken, Task<ImageTransferDescriptor?>>? ImageRequested;
 
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
@@ -112,14 +116,17 @@ public sealed class TCPListener
             case PacketType.AuthRequest:
                 await HandleAuthAsync(connection, packet, cancellationToken);
                 return;
+            case PacketType.StateCommandRequest:
+                await HandleStateCommandAsync(connection, packet, cancellationToken);
+                return;
             case PacketType.Ping:
-                await _packetHandler.SendAsync(
-                    connection.Stream,
-                    new PacketEnvelope(PacketType.Ping, connection.Token, packet.Payload, packet.CorrelationId),
-                    cancellationToken);
+                await HandlePingAsync(connection, packet, cancellationToken);
                 return;
             case PacketType.SearchRequest:
                 await HandleSearchAsync(connection, packet, cancellationToken);
+                return;
+            case PacketType.ImageRequest:
+                await HandleImageRequestAsync(connection, packet, cancellationToken);
                 return;
             default:
                 await TrySendErrorAsync(connection, $"Unsupported packet type: {packet.Type}", cancellationToken);
@@ -129,8 +136,6 @@ public sealed class TCPListener
 
     private async Task HandleAuthAsync(ClientConnection connection, PacketEnvelope packet, CancellationToken cancellationToken)
     {
-        connection.StateMachine.TransitionTo(ClientState.Authenticating);
-
         var request = _packetHandler.DeserializePayload<AuthRequest>(packet)
             ?? throw new InvalidDataException("Auth packet missing payload.");
 
@@ -139,11 +144,11 @@ public sealed class TCPListener
         {
             connection.Token = result.Session.Token;
             connection.Username = result.Session.Username;
-            connection.StateMachine.TransitionTo(ClientState.Authenticated);
         }
         else
         {
-            connection.StateMachine.TransitionTo(ClientState.Connected);
+            connection.Token = null;
+            connection.Username = null;
         }
 
         await _packetHandler.SendAsync(
@@ -156,13 +161,74 @@ public sealed class TCPListener
             cancellationToken);
     }
 
+    private async Task HandlePingAsync(ClientConnection connection, PacketEnvelope packet, CancellationToken cancellationToken)
+    {
+        if (!await EnsureAuthenticatedConnectionAsync(connection, packet, cancellationToken))
+        {
+            return;
+        }
+
+        await _packetHandler.SendAsync(
+            connection.Stream,
+            new PacketEnvelope(PacketType.Ping, connection.Token, packet.Payload, packet.CorrelationId),
+            cancellationToken);
+    }
+
+    private async Task HandleStateCommandAsync(ClientConnection connection, PacketEnvelope packet, CancellationToken cancellationToken)
+    {
+        if (!await EnsureAuthenticatedConnectionAsync(connection, packet, cancellationToken))
+        {
+            return;
+        }
+
+        var request = _packetHandler.DeserializePayload<StateCommandRequest>(packet)
+            ?? throw new InvalidDataException("State command packet missing payload.");
+
+        if (!TryMapCommandToState(request.Command, out var nextState))
+        {
+            await _packetHandler.SendAsync(
+                connection.Stream,
+                new PacketEnvelope(
+                    PacketType.StateCommandResponse,
+                    connection.Token,
+                    _packetHandler.SerializePayload(new StateCommandResponse(
+                        false,
+                        $"Unsupported state command: {request.Command}",
+                        connection.StateMachine.CurrentState.ToString())),
+                    packet.CorrelationId),
+                cancellationToken);
+            return;
+        }
+
+        var transitioned = connection.StateMachine.TransitionTo(nextState);
+        await _packetHandler.SendAsync(
+            connection.Stream,
+            new PacketEnvelope(
+                PacketType.StateCommandResponse,
+                connection.Token,
+                _packetHandler.SerializePayload(new StateCommandResponse(
+                    transitioned,
+                    transitioned
+                        ? $"State changed to {connection.StateMachine.CurrentState}."
+                        : $"Invalid state transition from {connection.StateMachine.CurrentState} to {nextState}.",
+                    connection.StateMachine.CurrentState.ToString())),
+                packet.CorrelationId),
+            cancellationToken);
+    }
+
     private async Task HandleSearchAsync(ClientConnection connection, PacketEnvelope packet, CancellationToken cancellationToken)
     {
-        connection.StateMachine.EnsureState(ClientState.Authenticated, ClientState.SendingImage);
-
-        if (!_authenticator.ValidateToken(packet.Token, out _))
+        if (!await EnsureAuthenticatedConnectionAsync(connection, packet, cancellationToken))
         {
-            await TrySendErrorAsync(connection, "Invalid or expired token.", cancellationToken);
+            return;
+        }
+
+        if (!connection.StateMachine.IsInState(ClientState.Authenticated, ClientState.SendingImage))
+        {
+            await TrySendErrorAsync(
+                connection,
+                $"Search is not allowed in state {connection.StateMachine.CurrentState}. Send a state command first.",
+                cancellationToken);
             return;
         }
 
@@ -193,6 +259,53 @@ public sealed class TCPListener
             cancellationToken);
     }
 
+    private async Task HandleImageRequestAsync(ClientConnection connection, PacketEnvelope packet, CancellationToken cancellationToken)
+    {
+        if (!await EnsureAuthenticatedConnectionAsync(connection, packet, cancellationToken))
+        {
+            return;
+        }
+
+        if (!connection.StateMachine.IsInState(ClientState.SendingImage))
+        {
+            await TrySendErrorAsync(
+                connection,
+                $"Image transfer is not allowed in state {connection.StateMachine.CurrentState}. Send 'state sendimage' first.",
+                cancellationToken);
+            return;
+        }
+
+        var request = _packetHandler.DeserializePayload<ImageRequest>(packet)
+            ?? throw new InvalidDataException("Image request packet missing payload.");
+
+        if (ImageRequested is null)
+        {
+            await TrySendErrorAsync(connection, "No image provider is configured.", cancellationToken);
+            return;
+        }
+
+        var transfer = await ImageRequested(connection, request, cancellationToken);
+        if (transfer is null)
+        {
+            await TrySendErrorAsync(
+                connection,
+                "Requested image is unavailable. It must be a .jpg/.jpeg file of at least 1 MB.",
+                cancellationToken);
+            return;
+        }
+
+        using (transfer.ImageStream)
+        {
+            await _imageSender.SendImageAsync(
+                transfer.ImageStream,
+                transfer.ImageName,
+                transfer.ContentType,
+                connection,
+                packet.CorrelationId,
+                cancellationToken);
+        }
+    }
+
     private Task TrySendErrorAsync(ClientConnection connection, string message, CancellationToken cancellationToken)
     {
         return _packetHandler.SendAsync(
@@ -200,7 +313,59 @@ public sealed class TCPListener
             new PacketEnvelope(PacketType.Error, connection.Token, _packetHandler.SerializePayload(new ErrorPacket(message))),
             cancellationToken);
     }
+
+    private async Task<bool> EnsureAuthenticatedConnectionAsync(
+        ClientConnection connection,
+        PacketEnvelope packet,
+        CancellationToken cancellationToken)
+    {
+        if (!_authenticator.ValidateToken(packet.Token, out _))
+        {
+            await TrySendErrorAsync(connection, "Invalid or expired token.", cancellationToken);
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(connection.Token) ||
+            !string.Equals(connection.Token, packet.Token, StringComparison.Ordinal))
+        {
+            await TrySendErrorAsync(connection, "Token does not belong to this connection.", cancellationToken);
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool TryMapCommandToState(string? command, out ClientState nextState)
+    {
+        switch (command?.Trim().ToLowerInvariant())
+        {
+            case "activate":
+            case "ready":
+            case "authenticated":
+                nextState = ClientState.Authenticated;
+                return true;
+            case "sendimage":
+            case "sendingimage":
+            case "startimage":
+            case "starttransfer":
+                nextState = ClientState.SendingImage;
+                return true;
+            case "reset":
+            case "connected":
+                nextState = ClientState.Connected;
+                return true;
+            case "close":
+            case "disconnect":
+                nextState = ClientState.Closed;
+                return true;
+            default:
+                nextState = default;
+                return false;
+        }
+    }
 }
+
+public sealed record ImageTransferDescriptor(string ImageName, string ContentType, Stream ImageStream);
 
 public sealed class ClientConnection : IDisposable
 {

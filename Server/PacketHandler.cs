@@ -10,10 +10,20 @@ namespace ImageRetrievalSystem.Server;
 
 public sealed class PacketHandler
 {
+    private readonly PacketAuditLogger? _packetAuditLogger;
+    private readonly string _auditOwner;
+
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true
     };
+
+    public PacketHandler(PacketAuditLogger? packetAuditLogger = null, string auditOwner = "app")
+    {
+        _packetAuditLogger = packetAuditLogger;
+        _auditOwner = string.IsNullOrWhiteSpace(auditOwner) ? "app" : auditOwner.Trim();
+    }
 
     public async Task SendAsync(NetworkStream stream, PacketEnvelope packet, CancellationToken cancellationToken = default)
     {
@@ -27,6 +37,8 @@ public sealed class PacketHandler
         await stream.WriteAsync(header, cancellationToken);
         await stream.WriteAsync(payload, cancellationToken);
         await stream.FlushAsync(cancellationToken);
+
+        _packetAuditLogger?.Log(_auditOwner, "TX", packet, payload);
     }
 
     public async Task<PacketEnvelope?> ReceiveAsync(NetworkStream stream, CancellationToken cancellationToken = default)
@@ -48,7 +60,13 @@ public sealed class PacketHandler
 
         var payload = new byte[payloadLength];
         await ReadExactAsync(stream, payload, cancellationToken);
-        return JsonSerializer.Deserialize<PacketEnvelope>(payload, SerializerOptions);
+        var packet = JsonSerializer.Deserialize<PacketEnvelope>(payload, SerializerOptions);
+        if (packet is not null)
+        {
+            _packetAuditLogger?.Log(_auditOwner, "RX", packet, payload);
+        }
+
+        return packet;
     }
 
     public JsonElement SerializePayload<T>(T payload)
@@ -93,9 +111,12 @@ public enum PacketType
 {
     AuthRequest,
     AuthResponse,
+    StateCommandRequest,
+    StateCommandResponse,
     Ping,
     SearchRequest,
     SearchResponse,
+    ImageRequest,
     ImageStart,
     ImageChunk,
     ImageComplete,
@@ -109,13 +130,13 @@ public sealed record PacketEnvelope
         string? token,
         JsonElement payload,
         string? correlationId = null,
-        DateTimeOffset? timestampUtc = null)
+        DateTimeOffset timestampUtc = default)
     {
         Type = type;
         Token = token;
         Payload = payload;
         CorrelationId = correlationId;
-        TimestampUtc = timestampUtc ?? DateTimeOffset.UtcNow;
+        TimestampUtc = timestampUtc == default ? DateTimeOffset.UtcNow : timestampUtc;
     }
 
     public PacketType Type { get; init; }
@@ -133,9 +154,15 @@ public sealed record AuthRequest(string Username, string Password);
 
 public sealed record AuthResponse(bool Success, string Message, string? Token);
 
+public sealed record StateCommandRequest(string Command);
+
+public sealed record StateCommandResponse(bool Success, string Message, string CurrentState);
+
 public sealed record SearchRequest(string Query, int MaxResults = 10);
 
 public sealed record SearchResponse(string Query, string[] ImageIds);
+
+public sealed record ImageRequest(string ImageId);
 
 public sealed record ImageStartPacket(string ImageName, long Length, string ContentType, int ChunkSize);
 

@@ -12,7 +12,8 @@ public sealed class PacketHandler
 {
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true
     };
 
     public async Task SendAsync(NetworkStream stream, PacketEnvelope packet, CancellationToken cancellationToken = default)
@@ -109,13 +110,13 @@ public sealed record PacketEnvelope
         string? token,
         JsonElement payload,
         string? correlationId = null,
-        DateTimeOffset? timestampUtc = null)
+        DateTimeOffset timestampUtc = default)
     {
         Type = type;
         Token = token;
         Payload = payload;
         CorrelationId = correlationId;
-        TimestampUtc = timestampUtc ?? DateTimeOffset.UtcNow;
+        TimestampUtc = timestampUtc == default ? DateTimeOffset.UtcNow : timestampUtc;
     }
 
     public PacketType Type { get; init; }

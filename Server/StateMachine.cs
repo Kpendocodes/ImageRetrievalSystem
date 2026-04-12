@@ -39,7 +39,7 @@ public sealed class StateMachine
         }
     }
 
-    public void EnsureState(params ClientState[] allowedStates)
+    public bool IsInState(params ClientState[] allowedStates)
     {
         lock (_sync)
         {
@@ -47,9 +47,19 @@ public sealed class StateMachine
             {
                 if (CurrentState == state)
                 {
-                    return;
+                    return true;
                 }
             }
+        }
+
+        return false;
+    }
+
+    public void EnsureState(params ClientState[] allowedStates)
+    {
+        if (IsInState(allowedStates))
+        {
+            return;
         }
 
         throw new InvalidOperationException(
@@ -65,10 +75,10 @@ public sealed class StateMachine
 
         return currentState switch
         {
-            ClientState.Connected => nextState is ClientState.Authenticating or ClientState.Closed,
+            ClientState.Connected => nextState is ClientState.Authenticating or ClientState.Authenticated or ClientState.Closed,
             ClientState.Authenticating => nextState is ClientState.Connected or ClientState.Authenticated or ClientState.Closed,
-            ClientState.Authenticated => nextState is ClientState.SendingImage or ClientState.Closed,
-            ClientState.SendingImage => nextState is ClientState.Authenticated or ClientState.Closed,
+            ClientState.Authenticated => nextState is ClientState.Connected or ClientState.SendingImage or ClientState.Closed,
+            ClientState.SendingImage => nextState is ClientState.Connected or ClientState.Authenticated or ClientState.Closed,
             ClientState.Closed => false,
             _ => false
         };

@@ -14,7 +14,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("ImageRetrievalSystem.Tests")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+333a6f574dd81636341eb4750c14f51eb0303438")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+59b40b2b8c93de61ed8e37e91e87cd840f93695d")]
 [assembly: System.Reflection.AssemblyProductAttribute("ImageRetrievalSystem.Tests")]
 [assembly: System.Reflection.AssemblyTitleAttribute("ImageRetrievalSystem.Tests")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

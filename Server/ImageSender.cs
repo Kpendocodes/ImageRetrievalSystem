@@ -16,7 +16,23 @@ public sealed class ImageSender
         _chunkSize = chunkSize > 0 ? chunkSize : throw new ArgumentOutOfRangeException(nameof(chunkSize));
     }
 
-    public async Task SendImageAsync(Stream imageStream, string imageName, string contentType, ClientConnection connection, CancellationToken cancellationToken = default)
+    public Task SendImageAsync(
+        Stream imageStream,
+        string imageName,
+        string contentType,
+        ClientConnection connection,
+        CancellationToken cancellationToken = default)
+    {
+        return SendImageAsync(imageStream, imageName, contentType, connection, correlationId: null, cancellationToken);
+    }
+
+    public async Task SendImageAsync(
+        Stream imageStream,
+        string imageName,
+        string contentType,
+        ClientConnection connection,
+        string? correlationId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(imageStream);
         ArgumentException.ThrowIfNullOrWhiteSpace(imageName);
@@ -34,7 +50,8 @@ public sealed class ImageSender
                 new PacketEnvelope(
                     PacketType.ImageStart,
                     connection.Token,
-                    _packetHandler.SerializePayload(new ImageStartPacket(imageName, imageLength, contentType, _chunkSize))),
+                    _packetHandler.SerializePayload(new ImageStartPacket(imageName, imageLength, contentType, _chunkSize)),
+                    correlationId),
                 cancellationToken);
 
             var buffer = new byte[_chunkSize];
@@ -54,7 +71,8 @@ public sealed class ImageSender
                     new PacketEnvelope(
                         PacketType.ImageChunk,
                         connection.Token,
-                        _packetHandler.SerializePayload(new ImageChunkPacket(imageName, chunkIndex++, data))),
+                        _packetHandler.SerializePayload(new ImageChunkPacket(imageName, chunkIndex++, data)),
+                        correlationId),
                     cancellationToken);
             }
 
@@ -63,7 +81,8 @@ public sealed class ImageSender
                 new PacketEnvelope(
                     PacketType.ImageComplete,
                     connection.Token,
-                    _packetHandler.SerializePayload(new { imageName })),
+                    _packetHandler.SerializePayload(new { imageName }),
+                    correlationId),
                 cancellationToken);
         }
         finally
